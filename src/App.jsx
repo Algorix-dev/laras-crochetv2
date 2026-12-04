@@ -1,6 +1,6 @@
 import { useEffect, useState, lazy, Suspense } from "react";
 import { Search } from "lucide-react";
-import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { NavbarVisibilityProvider } from "./context/NavbarVisibilityContext";
 import { useCart } from "./context/CartContext";
@@ -16,7 +16,7 @@ import Footer from "./components/Footer";
 import Reveal from "./components/Reveal";
 import AutoRiseProvider from "./components/AutoRiseProvider";
 import { products } from "./data/products";
-import { getProducts, MAX_HERO_PIECES, normalizeProduct, toHeroModel } from "./api";
+import { deriveHome, getCachedProducts, getProducts } from "./api";
 
 import SignInPage from "./pages/SignInPage";
 import AccountPage from "./pages/AccountPage";
@@ -98,51 +98,40 @@ function HomePage() {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-  const [liveProducts, setLiveProducts] = useState(products); // instant first paint, then swapped for live data
+  // TIP — SHOW THE LAST VISIT INSTANTLY. If this browser has seen the products before, the hero and the
+  // shop section start from that saved copy (see getCachedProducts in api.js), so a returning visitor never
+  // waits on the server or stares at an empty hero. The real list still loads below and replaces it.
+  const [initialHome] = useState(() => {
+    const cached = getCachedProducts();
+    return cached ? { raw: JSON.stringify(cached), ...deriveHome(cached) } : null;
+  });
+  const [liveProducts, setLiveProducts] = useState(initialHome?.shop || products); // instant first paint, then swapped for live data
   // TIP: tracks whether `liveProducts` above is still the static
   // fallback (fake ids like "wisteria") or real data from the API.
   // ProductCard uses this to disable clicking/wishlisting/bagging
   // while it's still fake — see the TIP on ProductCard's isPlaceholder
   // prop for why that matters.
-  const [isLive, setIsLive] = useState(false);
+  const [isLive, setIsLive] = useState(Boolean(initialHome?.shop));
 
   // TIP — THE HERO IS DRIVEN BY THE PRODUCTS. `null` = still loading (the
   // hero holds its space, empty). Once the products arrive it becomes
   // every piece on the hero, in the order Lara set on the admin's "Home
   // Hero" page. If there are none (or the API can't be reached) it is an
   // empty list and the hero shows a short "new pieces coming soon" note.
-  const [heroModels, setHeroModels] = useState(null);
+  const [heroModels, setHeroModels] = useState(initialHome ? initialHome.hero : null);
 
   useEffect(() => {
     getProducts()
       .then((data) => {
-        const live = data.map(normalizeProduct);
+        // nothing changed since the saved copy we already drew from: leave the hero alone (swapping in
+        // identical data would restart its animation for no reason)
+        if (initialHome && JSON.stringify(data) === initialHome.raw) return;
 
-        // TIP: pieces Lara has placed (heroOrder 0, 1, 2...) come first in that
-        // order; any not placed yet go after them. The sort is stable, so
-        // those keep the API's newest-first order.
-        const heroRank = (product) =>
-          Number.isFinite(product.heroOrder) ? product.heroOrder : 1e9;
-        const onHero = live
-          .filter((product) => product.placements.includes("hero"))
-          .sort((a, b) => heroRank(a) - heroRank(b))
-          // the hero holds at most MAX_HERO_PIECES (5); if more got ticked in a product's
-          // form, only the first ones in order show, and the Home Hero page says to trim
-          .slice(0, MAX_HERO_PIECES)
-          .map((product) => ({
-            ...toHeroModel(product),
-            product,
-          }));
-        setHeroModels(onHero);
-
-        if (live.length > 0) {
-          // "Shop Our Pieces" shows the first four: pieces marked
-          // "Featured" come first, then the rest (newest first)
-          const isFeatured = (product) => product.placements.includes("featured");
-          setLiveProducts([
-            ...live.filter(isFeatured),
-            ...live.filter((product) => !isFeatured(product)),
-          ]);
+        const { hero, shop } = deriveHome(data);
+        setHeroModels(hero);
+        if (shop) {
+          // "Shop Our Pieces" shows the first four: "Featured" pieces first, then the rest (newest first)
+          setLiveProducts(shop);
           setIsLive(true);
         }
       })
@@ -339,7 +328,7 @@ export default function App() {
         <Route path="/account/orders/:id" element={<OrderTrackingPage />} />
 
         {/* Catch-all: unknown routes go home rather than a blank page */}
-        <Route path="*" element={<SignInPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes></PageOffset>
       </AutoRiseProvider>
       </NavbarVisibilityProvider>

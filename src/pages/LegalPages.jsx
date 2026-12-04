@@ -94,7 +94,8 @@ export function PrivacyPolicyPage() {
           'Messages: anything you send through our contact and enquiry forms.',
           'Reviews: your name or initials, rating, fit feedback and any photo you choose to submit.',
           'Newsletter: your email address if you subscribe.',
-          'Saved preferences: your wishlist, bag, chosen country and currency, and sign-in session, which are kept in your browser’s storage on your device.',
+          'Saved preferences: your wishlist, bag, chosen country and currency, and sign-in session, which are kept in your browser’s storage on your device. We also keep a copy of the product list there so the site opens faster next time.',
+          'Unfinished forms: while you fill in checkout, a custom order or an enquiry, what you have typed is saved on your device so you do not lose it if the page reloads. It is deleted once the order or message is sent, when you close the tab (checkout), or after 24 hours. Pictures you choose for a custom order are not saved.',
           'Basic visit information: a random visitor code created by your browser, the page you are on and the time (to the minute), so we can see roughly how many people use the site. This does not include your name, email address or IP address, and these records are automatically deleted after 45 days.',
         ]} />
       </section>
@@ -139,7 +140,7 @@ export function PrivacyPolicyPage() {
 
       <section>
         <H>7. Cookies and similar technologies</H>
-        <P>We use your browser’s storage to keep you signed in and to remember your bag, wishlist, country and currency. We do not use this to track you across other websites. You can clear this storage in your browser settings, but you may need to sign in again and your bag and wishlist will be reset.</P>
+        <P>We use your browser’s storage to keep you signed in and to remember your bag, wishlist, country, currency and any form you have not finished. We do not use this to track you across other websites. You can clear this storage in your browser settings, but you may need to sign in again and your bag and wishlist will be reset.</P>
       </section>
 
       <section>

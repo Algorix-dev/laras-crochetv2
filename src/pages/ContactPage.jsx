@@ -12,7 +12,8 @@
   "Step X of 6" label is looked up per-phase from STEP_META below —
   see the note above STEP_META for why the numbers aren't 1,2,3....
 */
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { readDraft, writeDraft, clearDraft } from "../utils/draft";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Check, ChevronDown, ChevronUp, HelpCircle, UploadCloud, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -446,6 +447,39 @@ function SizePopup({ size, onClose }) {
   );
 }
 
+/* TIP: one blank copy of every answer. Used for the first load, for "start over", and as the base when
+   a half-finished form is put back after a reload (so a field added later still exists). */
+const emptyForm = () => ({
+  // Enquiry
+  enquiryTopic: "",
+  itemName: "",
+  orderRef: "",
+  issueDetails: "",
+  enquiryEmail: "",
+  wantsSizeHelp: "",
+  sizingMeasurements: { size: "", bust: "", waist: "", hip: "" },
+
+  // Custom order
+  garmentType: "",
+  otherFitDetails: "",
+  sizeChoice: "",
+  showSizeChart: "",
+  wantsCustomSizing: "",
+  customMeasurements: { size: "", bust: "", waist: "", hip: "" },
+  colorSwatch: "",
+  colorNote: "",
+  photos: [],
+  customDetails: "",
+  customEmail: "",
+});
+
+/* TIP — STAY WHERE YOU STOPPED. The wizard (custom order + enquiry) is saved in the browser as the
+   person goes, and put back after a reload. Pictures are the one thing that cannot be saved (a browser
+   cannot keep a chosen file across a reload), so if they had reached a step after the pictures, they are
+   taken back to the picture step with a note. The saved copy expires after 24 hours and is deleted once
+   the order / enquiry is sent. */
+const CONTACT_DRAFT_KEY = "laras-draft-contact";
+
 /* ---------- Page ---------- */
 
 export default function ContactPage() {
@@ -457,7 +491,41 @@ export default function ContactPage() {
   // depend on garmentType being set, so it's safe to skip ahead to.
   const stepParam = searchParams.get("step") || "";
 
-  const [flow, setFlow] = useState(flowParam === "custom" ? "custom" : "");
+  // read the saved copy ONCE. A deep link (?step=size from the size guide) is an intentional jump, so it
+  // never restores. A draft only restores into the matching door: custom drafts for ?flow=custom,
+  // enquiry drafts for the plain Contact page.
+  const restoredRef = useRef(undefined);
+  if (restoredRef.current === undefined) {
+    const d = stepParam ? null : readDraft(CONTACT_DRAFT_KEY);
+    const usable =
+      d &&
+      d.formData &&
+      d.phase &&
+      d.phase !== "success" &&
+      d.phase !== "chooser" &&
+      (d.flow === "custom") === (flowParam === "custom");
+    restoredRef.current = usable ? d : null;
+  }
+  const restored = restoredRef.current;
+  let restoredPhase = restored ? restored.phase : null;
+  let restoredHistory = restored && Array.isArray(restored.history) ? restored.history : [];
+  let restoredNotice = "";
+  if (restored) {
+    // the looked-up order result isn't saved, so go back one step and let them look it up again
+    if (restoredPhase === "os-tracker") restoredPhase = "os-field";
+    if (restored.flow === "custom" && ["more", "email"].includes(restoredPhase)) {
+      restoredPhase = "photo";
+      // "Back" from the picture step must lead to the step BEFORE it, so drop the later steps from the trail
+      const at = restoredHistory.indexOf("photo");
+      if (at !== -1) restoredHistory = restoredHistory.slice(0, at);
+      restoredNotice =
+        "Welcome back. Your answers were saved, but pictures can't be kept when a page reloads, so please add them again.";
+    }
+  }
+
+  const [flow, setFlow] = useState(
+    restored ? restored.flow : flowParam === "custom" ? "custom" : "",
+  );
 
   // TIP: internal `flow` state and the `?flow=` URL param used to drift
   // apart — clicking "Make a custom order" from the chooser switched
@@ -473,9 +541,9 @@ export default function ContactPage() {
   };
   const initialCustomPhase = stepParam === "size" ? "size" : "garment";
   const [phase, setPhase] = useState(
-    flowParam === "custom" ? initialCustomPhase : "chooser",
+    restored ? restoredPhase : flowParam === "custom" ? initialCustomPhase : "chooser",
   );
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(restoredHistory);
   const [direction, setDirection] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
@@ -484,7 +552,14 @@ export default function ContactPage() {
   const [lookupError, setLookupError] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
 
+  const lastParams = useRef(null);
   useEffect(() => {
+    // first load with a restored draft: keep it. (Also covers React's dev double-run of effects.)
+    const paramsKey = `${flowParam}|${stepParam}`;
+    if (lastParams.current === paramsKey) return;
+    const firstRun = lastParams.current === null;
+    lastParams.current = paramsKey;
+    if (firstRun && restored) return;
     if (flowParam === "custom") {
       setFlow("custom");
       setPhase(stepParam === "size" ? "size" : "garment");
@@ -496,29 +571,19 @@ export default function ContactPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flowParam, stepParam]);
 
-  const [formData, setFormData] = useState({
-    // Enquiry
-    enquiryTopic: "",
-    itemName: "",
-    orderRef: "",
-    issueDetails: "",
-    enquiryEmail: "",
-    wantsSizeHelp: "",
-    sizingMeasurements: { size: "", bust: "", waist: "", hip: "" },
+  const [formData, setFormData] = useState(() =>
+    restored ? { ...emptyForm(), ...restored.formData, photos: [] } : emptyForm(),
+  );
 
-    // Custom order
-    garmentType: "",
-    otherFitDetails: "",
-    sizeChoice: "",
-    showSizeChart: "",
-    wantsCustomSizing: "",
-    customMeasurements: { size: "", bust: "", waist: "", hip: "" },
-    colorSwatch: "",
-    colorNote: "",
-    photos: [],
-    customDetails: "",
-    customEmail: "",
-  });
+  useEffect(() => {
+    if (phase === "success" || (flow === "" && phase === "chooser")) {
+      clearDraft(CONTACT_DRAFT_KEY);
+      return;
+    }
+    // eslint-disable-next-line no-unused-vars
+    const { photos, ...savable } = formData;
+    writeDraft(CONTACT_DRAFT_KEY, { flow, phase, history, formData: savable });
+  }, [flow, phase, history, formData]);
 
   const updateField = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -530,7 +595,7 @@ export default function ContactPage() {
      the array every time, so picking one more picture wiped the earlier ones.
      Now we APPEND to what's already there, skip duplicates, and stop at
      MAX_PHOTOS. */
-  const [photoNotice, setPhotoNotice] = useState("");
+  const [photoNotice, setPhotoNotice] = useState(restoredNotice);
 
   const addPhotos = (fileList) => {
     const incoming = Array.from(fileList || []);
@@ -599,26 +664,7 @@ export default function ContactPage() {
     setErrors({});
     setTrackedOrder(null);
     setLookupError("");
-    setFormData({
-      enquiryTopic: "",
-      itemName: "",
-      orderRef: "",
-      issueDetails: "",
-      enquiryEmail: "",
-      wantsSizeHelp: "",
-      sizingMeasurements: { size: "", bust: "", waist: "", hip: "" },
-      garmentType: "",
-      otherFitDetails: "",
-      sizeChoice: "",
-      showSizeChart: "",
-      wantsCustomSizing: "",
-      customMeasurements: { size: "", bust: "", waist: "", hip: "" },
-      colorSwatch: "",
-      colorNote: "",
-      photos: [],
-      customDetails: "",
-      customEmail: "",
-    });
+    setFormData(emptyForm());
   };
 
   const selectTopic = (topic) => {

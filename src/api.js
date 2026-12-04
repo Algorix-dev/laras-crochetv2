@@ -11,6 +11,33 @@ const API_URL = import.meta.env.VITE_API_URL;
 // instant the site opens instead of waiting for the page to draw. The list is re-fetched after
 // PRODUCT_TTL_MS, so changes Lara makes in the admin still show up within about 30 seconds.
 const PRODUCT_TTL_MS = 30_000;
+
+// TIP — REMEMBER THE LAST PRODUCT LIST ("show now, refresh quietly"). The list is saved in the browser each
+// time it loads. On the next visit the home page and shop draw from that saved copy INSTANTLY (hero, cards
+// and photo links are already known, so photos start downloading straight away), while the real list is
+// fetched in the background and swapped in if anything changed. This is what removes the empty hero and
+// empty grid for anyone who has visited before — even when the server is still waking up. A copy older
+// than 7 days is ignored.
+const PRODUCTS_CACHE_KEY = "laras-products-cache";
+const PRODUCTS_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+function saveProductsCache(data) {
+  try {
+    if (Array.isArray(data) && data.length) {
+      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({ t: Date.now(), d: data }));
+    }
+  } catch {
+    /* storage full or blocked — we just won't have a saved copy */
+  }
+}
+export function getCachedProducts() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY));
+    if (!saved || Date.now() - saved.t > PRODUCTS_CACHE_MAX_AGE_MS) return null;
+    return Array.isArray(saved.d) && saved.d.length ? saved.d : null;
+  } catch {
+    return null;
+  }
+}
 const productRequests = new Map(); // category -> { at, promise }
 
 export function getProducts(category = "all") {
@@ -23,6 +50,10 @@ export function getProducts(category = "all") {
     .then((res) => {
       if (!res.ok) throw new Error("Failed to load products");
       return res.json();
+    })
+    .then((data) => {
+      if (key === "all") saveProductsCache(data);
+      return data;
     })
     .catch((err) => {
       productRequests.delete(key); // a failed request must not be remembered
@@ -203,6 +234,15 @@ export function normalizeProduct(apiProduct, options) {
 // photos per piece: front (middle slot) and left / right (the side
 // slots). Anything missing is null and Hero.jsx falls back sensibly
 // (mirrors the other side, or stays front-facing).
+// TIP — The two SIDE models on the hero are small and softly blurred, so they don't need the full 1200px
+// photo that the centre model does. They are requested at 720px wide, which cuts what the hero has to
+// download (it can show 5 models x 3 angles). The centre (front) photo stays at full quality.
+const HERO_SIDE_WIDTH = 720;
+function resizeCloudinary(url, width) {
+  if (typeof url !== "string" || !url.includes(`/upload/${CLOUDINARY_OPT}/`)) return url;
+  return url.replace(CLOUDINARY_OPT, CLOUDINARY_OPT.replace("w_1200", `w_${width}`));
+}
+
 export function toHeroModel(product) {
   return {
     id: product.id,
@@ -210,10 +250,42 @@ export function toHeroModel(product) {
     price: product.price,
     views: {
       front: product.views.front || null,
-      left: product.views.left || null,
-      right: product.views.right || null,
+      left: resizeCloudinary(product.views.left, HERO_SIDE_WIDTH) || null,
+      right: resizeCloudinary(product.views.right, HERO_SIDE_WIDTH) || null,
     },
   };
+}
+
+// TIP: everything the home page needs from the raw product list, in one place (used by the home page AND by
+// the early photo download in main.jsx, so they always agree on which pieces are on the hero).
+//  - hero: pieces Lara placed on the hero (heroOrder 0, 1, 2...) in that order, at most MAX_HERO_PIECES
+//  - shop: "Shop Our Pieces" order — "Featured" pieces first, then the rest (newest first); null if empty
+export function deriveHome(rawList) {
+  const live = rawList.map((raw) => normalizeProduct(raw));
+  const heroRank = (product) => (Number.isFinite(product.heroOrder) ? product.heroOrder : 1e9);
+  const hero = live
+    .filter((product) => product.placements.includes("hero"))
+    .sort((a, b) => heroRank(a) - heroRank(b))
+    .slice(0, MAX_HERO_PIECES)
+    .map((product) => ({ ...toHeroModel(product), product }));
+  const isFeatured = (product) => product.placements.includes("featured");
+  const shop = live.length > 0 ? [...live.filter(isFeatured), ...live.filter((p) => !isFeatured(p))] : null;
+  return { hero, shop };
+}
+
+// Starts downloading the hero photos straight away (centre model first, at high priority), before React has
+// even drawn the page — so by the time the hero appears its photos are already arriving or arrived.
+export function warmHeroImages(rawList) {
+  if (typeof Image === "undefined" || !Array.isArray(rawList)) return;
+  const { hero } = deriveHome(rawList);
+  hero.forEach((model, index) => {
+    [model.views.front, model.views.left, model.views.right].forEach((url, slot) => {
+      if (!url) return;
+      const img = new Image();
+      if (index === 0 && slot === 0) img.fetchPriority = "high";
+      img.src = url;
+    });
+  });
 }
 
 /* ============================================================

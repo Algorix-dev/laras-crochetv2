@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { CATEGORIES } from '../data/products';
-import { getCategories, getProducts, normalizeProduct } from '../api';
+import { getCachedProducts, getCategories, getProducts, normalizeProduct } from '../api';
 import ProductGrid from '../components/ProductGrid';
 import InlineLoader from '../components/InlineLoader';
 import Footer from '../components/Footer';
@@ -20,9 +20,12 @@ const PAGE_SIZE = 9;
 export default function ShopPage() {
   const [showSplash] = useState(() => shouldShowSplash('/shop'));
   const [activeCategory, setActiveCategory] = useState('all');
-  const [products, setProducts] = useState([]);
+  // TIP: start from the copy of the products saved on the last visit (see getCachedProducts in api.js), so
+  // returning visitors see the grid at once instead of a loading screen; the fresh list replaces it.
+  const [savedList] = useState(() => getCachedProducts());
+  const [products, setProducts] = useState(() => (savedList ? savedList.map((p) => normalizeProduct(p)) : []));
   const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!savedList);
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   // TIP: categories Lara adds in the admin show up here after the built-in ones.
@@ -42,7 +45,8 @@ export default function ShopPage() {
 
   useEffect(() => {
     setError(null);
-    setLoading(true);
+    // only show the loading state when there is nothing on screen yet (a saved copy counts as something)
+    if (!(savedList && activeCategory === 'all')) setLoading(true);
     setVisibleCount(PAGE_SIZE);
 
     getProducts(activeCategory)

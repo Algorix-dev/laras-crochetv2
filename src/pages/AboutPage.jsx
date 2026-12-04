@@ -20,17 +20,24 @@ export default function AboutPage() {
           viewport, so the photo on the left still lines up with it.
           100dvh (not 100vh) so it stays right when a phone/tablet browser
           bar shows or hides; the 66px matches the fixed navbar height. */}
-      <main className="flex flex-col md:h-[calc(100dvh-var(--nav-h))] md:flex-row md:items-stretch">
+      {/* TIP — NO INNER SCROLLBAR. This used to be a FIXED height (exactly the window height) and the text column
+            scrolled inside itself when it didn't fit — which showed an ugly scrollbar on shorter laptop screens.
+            Now it is a MINIMUM height: on a tall screen it fills the window exactly as before (nothing moves at
+            1920x1080), and on a short screen the page simply grows and the whole page scrolls like normal. */}
+      <main className="flex flex-col md:min-h-[calc(100dvh-var(--nav-h))] md:flex-row md:items-stretch">
         {/* Left image — desktop only. On mobile, Figma wants the heading
             first and this photo second, so it's hidden here and a mobile-
             only copy is rendered inline below instead of restructuring the
             whole flex order. */}
         <div className="hidden md:block md:w-1/2 md:flex-shrink-0">
-          <img
-            src={clientPic}
-            alt="Lara — founder of Lara's Crochet"
-            className="block h-full min-h-0 w-full object-cover"
-          />
+          {/* sticky: if the page is taller than the window, the photo stays in view beside the text */}
+          <div className="sticky top-[var(--nav-h)] h-[calc(100dvh-var(--nav-h))]">
+            <img
+              src={clientPic}
+              alt="Lara — founder of Lara's Crochet"
+              className="block h-full w-full object-cover"
+            />
+          </div>
         </div>
 
         {/* Right content */}
@@ -41,7 +48,7 @@ export default function AboutPage() {
             keeps py-12; from md up the padding tightens (md:py-6 →
             lg:py-8 → 2xl:py-6). To give it more/less air, change the
             number after `py-` on the matching breakpoint below. */}
-        <section className="flex w-full items-center justify-center overflow-y-auto px-6 py-12 text-center sm:px-10 md:w-1/2 md:px-8 md:py-6 lg:px-12 lg:py-8 xl:px-16 2xl:py-6">
+        <section className="flex w-full items-center justify-center px-6 py-12 text-center sm:px-10 md:w-1/2 md:px-8 md:py-6 lg:px-12 lg:py-8 xl:px-16 2xl:py-6">
           <div className="flex w-full max-w-[35rem] flex-col items-center">
             {/* Heading */}
             <img

@@ -9,17 +9,96 @@
     import { useCart } from '../context/CartContext';
     const { cartItems, addToBag, cartCount } = useCart();
 */
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '../utils/toast';
+import { getProducts, normalizeProduct } from '../api';
 
 const CartContext = createContext(null);
+
+/* -----------------------------------------------------------
+   TIP — THE BAG IS REMEMBERED. It used to live in memory only, so a reload (or closing the tab) emptied
+   it, while the wishlist survived because the wishlist saved itself to the browser. The bag now does
+   the same, under the key below. It is saved in localStorage (not sessionStorage) so it also survives
+   closing the site and coming back later, like any online shop.
+----------------------------------------------------------- */
+const BAG_KEY = 'laras-bag';
+
+function readSavedBag() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BAG_KEY));
+    if (!Array.isArray(parsed)) return [];
+    // keep only well-formed lines, so a damaged value can never crash the page
+    return parsed.filter(
+      (line) => line && line.id && line.product && line.product.id && Number(line.quantity) >= 1
+    );
+  } catch {
+    return [];
+  }
+}
 
 /* -----------------------------------------------------------
    CartProvider wraps your app (in main.jsx) and provides the
    cart state to every component inside it.
 ----------------------------------------------------------- */
 export function CartProvider({ children }) {
-  const [cartItems, setCartItems] = useState([]);
+  const [cartItems, setCartItems] = useState(readSavedBag);
+
+  // save every change (and pick up changes made in another open tab of the same site)
+  const lastSaved = useRef(null);
+  const itemsRef = useRef(cartItems);
+  itemsRef.current = cartItems;
+  useEffect(() => {
+    const json = JSON.stringify(cartItems);
+    lastSaved.current = json;
+    try {
+      localStorage.setItem(BAG_KEY, json);
+    } catch {
+      /* storage full or blocked — the bag still works for this visit */
+    }
+  }, [cartItems]);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== BAG_KEY || e.newValue === lastSaved.current) return;
+      setCartItems(readSavedBag());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  /* TIP — KEEP SAVED ITEMS HONEST. A saved bag holds a copy of each product from when it was added, so
+     the price or photo could be out of date by the time the person comes back (or a piece may have been
+     removed). Once, when the site opens, refresh each line from the live product list. If the server
+     can't be reached we change nothing — we never throw away someone's bag because of a bad connection.
+     (The server always works out the real price again at payment, so this is about what they SEE.) */
+  useEffect(() => {
+    if (!cartItems.length) return undefined;
+    let cancelled = false;
+    getProducts()
+      .then((list) => {
+        if (cancelled || !Array.isArray(list) || !list.length) return;
+        const live = new Map(list.map((raw) => normalizeProduct(raw)).map((p) => [p.id, p]));
+        // counted up front (not inside the state updater, which React may run later)
+        const removed = itemsRef.current.filter((line) => !live.has(line.product.id)).length;
+        setCartItems((items) =>
+          items
+            .filter((line) => live.has(line.product.id))
+            .map((line) => ({ ...line, product: live.get(line.product.id) }))
+        );
+        if (removed) {
+          toast.info(
+            removed === 1
+              ? 'An item in your bag is no longer available and was removed'
+              : 'Some items in your bag are no longer available and were removed',
+            { duration: 4000 }
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // TIP: the Bag Drawer (BagDrawer.jsx) is mounted once at the app
   // root (see App.jsx) and controlled from here, so "Add to Bag"

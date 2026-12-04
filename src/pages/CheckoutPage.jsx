@@ -24,6 +24,7 @@ import Footer from '../components/Footer';
 import laraCrochetLogo from '../assets/lara-crochet-logo.png';
 import Select from "../components/Select";
 import { toast } from '../utils/toast';
+import { usePersistedState } from '../utils/draft';
 import { realVariant } from '../utils/variantLabel';
 
 
@@ -59,7 +60,9 @@ export default function CheckoutPage() {
      prices to $. Now both places share one source of truth. */
   const { formatPrice, country, setCountry } = useCurrency();
   const selectedCountry = countries.find((c) => c.code === country) || countries[0];
-  const [code, setCode] = useState('');
+  // TIP: the form, the shipping choice and the code are remembered for this tab (see utils/draft.js),
+  // so a reload keeps what the customer already typed instead of starting over.
+  const [code, setCode] = usePersistedState('laras-draft-checkout-code', '', { storage: 'session' });
   // TIP: a discount the SERVER has checked: { code, discount } or null.
   const [coupon, setCoupon] = useState(null);
   const [couponMsg, setCouponMsg] = useState('');
@@ -70,7 +73,7 @@ export default function CheckoutPage() {
   // customerPhone, shippingAddress). Fields the Figma shows but the
   // backend doesn't use yet (apartment, postal code) still update
   // local state so the inputs work, they just aren't sent.
-  const [form, setForm] = useState({
+  const [form, setForm] = usePersistedState('laras-draft-checkout-form', {
     email: '',
     newsletterOptIn: false,
     firstName: '',
@@ -82,7 +85,7 @@ export default function CheckoutPage() {
     postalCode: '',
     phone: '',
     note: '',
-  });
+  }, { storage: 'session' });
     const updateField = (key) => (e) => {
       setForm((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
       // TIP: as soon as they type into a field we flagged, clear its red
@@ -113,7 +116,7 @@ export default function CheckoutPage() {
     standard: { label: 'Standard Checkout', base: { min: 10, max: 14 } },
     express: { label: 'Express Checkout', base: { min: 4, max: 5 } },
   };
-  const [shippingMethod, setShippingMethod] = useState('standard');
+  const [shippingMethod, setShippingMethod] = usePersistedState('laras-draft-checkout-shipping', 'standard', { storage: 'session' });
 
   /* TIP — SHIPPING PRICE PER ADDRESS: the price is no longer a fixed
      number in this file. Lara sets a price for each state / country on
@@ -295,6 +298,31 @@ export default function CheckoutPage() {
       setSubmitting(false);
     }
   };
+
+  // TIP: an empty bag used to leave a checkout page with a form and an empty summary, which looked broken
+  // (it happened after a reload, when the bag was lost). Now it says so and points back to the shop.
+  if (!cartItems.length) {
+    return (
+      <>
+        <main className="flex min-h-[70vh] flex-col items-center justify-center px-5 text-center">
+          <Link to="/" aria-label="Lara's Crochet home">
+            <img src={laraCrochetLogo} alt="Lara's Crochet" className="h-14 w-auto" />
+          </Link>
+          <h1 className="mt-8 text-2xl font-semibold">Your bag is empty</h1>
+          <p className="mt-2 max-w-md text-base text-[var(--muted)]">
+            There is nothing to check out yet. Add a piece to your bag and come back here to pay.
+          </p>
+          <Link
+            to="/shop"
+            className="mt-6 bg-[var(--maroon)] px-8 py-3.5 text-base font-bold uppercase tracking-wide text-white"
+          >
+            Continue shopping
+          </Link>
+        </main>
+        <Footer />
+      </>
+    );
+  }
 
   return (
     <>
