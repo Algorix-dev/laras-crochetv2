@@ -28,6 +28,15 @@ const customOrderRequestSchema = new mongoose.Schema(
       enum: ['new', 'contacted', 'closed'],
       default: 'new',
     },
+    // TIP: every email Lara sends from the "Send update" button is kept here, so she can see
+    // what she already told this customer (and when) without digging through her sent mail.
+    updates: [
+      {
+        subject: String,
+        message: String,
+        sentAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

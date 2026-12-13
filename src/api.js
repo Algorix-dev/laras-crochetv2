@@ -584,5 +584,9 @@ export async function acceptInvite(token, password, name) {
 /* ---------- CUSTOM ORDERS (admin) ---------- */
 export const getCustomOrders = () => adminRequest("/api/custom-orders");
 
+// Emails one update to the customer and records it on the request (POST /api/custom-orders/:id/updates)
+export const sendCustomOrderUpdate = (id, { subject, message }) =>
+  adminRequest(`/api/custom-orders/${id}/updates`, { method: "POST", body: JSON.stringify({ subject, message }) });
+
 export const updateCustomOrderStatus = (id, status) =>
   adminRequest(`/api/custom-orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });

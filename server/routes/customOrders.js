@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import mongoose from 'mongoose';
 import cloudinary from '../config/cloudinary.js';
-import { sendCustomOrderNotification, sendRequestReceived } from '../utils/email.js';
+import { sendCustomOrderNotification, sendCustomOrderUpdate, sendRequestReceived } from '../utils/email.js';
 import { requireAdmin } from '../middleware/requireAdmin.js';
 import CustomOrderRequest from '../models/CustomOrderRequest.js';
 
@@ -48,6 +48,40 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
   }
   const doc = await CustomOrderRequest.findByIdAndUpdate(req.params.id, { status }, { new: true });
   if (!doc) return res.status(404).json({ error: 'Request not found' });
+  res.json(doc);
+});
+
+// POST /api/custom-orders/:id/updates — email the customer an update (admin dashboard "Send update").
+// requireAdmin already refuses view-only accounts for POST requests.
+// TIP: the email is sent FIRST and only saved to the history if it really went out, so the list
+// never claims a message was sent when it wasn't. A first update also moves "New" to "Contacted".
+router.post('/:id/updates', requireAdmin, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'Request not found' });
+  }
+  const subject = clip(req.body?.subject, 150);
+  const message = clip(req.body?.message, 5000);
+  if (!subject) return res.status(400).json({ error: 'Please add a subject.' });
+  if (!message) return res.status(400).json({ error: 'Please write a message.' });
+
+  const doc = await CustomOrderRequest.findById(req.params.id);
+  if (!doc) return res.status(404).json({ error: 'Request not found' });
+
+  try {
+    await sendCustomOrderUpdate({ request: doc, subject, message });
+  } catch (err) {
+    // The free email plan allows 100 emails a day. Say so plainly instead of a vague failure.
+    const quota = /quota|rate_limit/i.test(String(err.code));
+    return res.status(quota ? 429 : 502).json({
+      error: quota
+        ? 'The website has reached its daily email limit. Please try again tomorrow, or send this one from your own email.'
+        : 'The email could not be sent. Please try again, or send it from your own email.',
+    });
+  }
+
+  doc.updates.push({ subject, message, sentAt: new Date() });
+  if (doc.status === 'new') doc.status = 'contacted';
+  await doc.save();
   res.json(doc);
 });
 
